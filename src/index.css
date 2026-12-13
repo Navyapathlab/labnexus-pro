@@ -1,0 +1,983 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+html {
+  font-size: 110%; /* 10% larger text across entire application */
+}
+
+html, body, #root {
+  height: 100%;
+  background-color: #f8fafc;
+  color: #0f172a;
+}
+
+@layer utilities {
+  /* Hide scrollbar for Chrome, Safari and Opera */
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  /* Hide scrollbar for IE, Edge and Firefox */
+  .no-scrollbar {
+    -ms-overflow-style: none;  /* IE and Edge */
+    scrollbar-width: none;  /* Firefox */
+  }
+}
+
+/* ========================================================
+   ENHANCED PRINT MEDIA STYLESHEET
+   Optimized for A4 Pathology Reports and POS Thermal Receipts
+   ======================================================== */
+
+@page {
+  /* Removes default browser URL, date, and page headers/footers */
+  size: auto;
+  margin: 0;
+}
+
+@media print {
+  /* 1. Global Print Clean Reset */
+  *, *::before, *::after {
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  html, body {
+    width: 100% !important;
+    height: auto !important;
+    min-height: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    color: #000000 !important;
+    overflow: visible !important;
+    font-size: 11pt;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* 2. Remove all Application Headers, Sidebars, Navigation & Buttons */
+  header,
+  aside,
+  nav,
+  button,
+  input,
+  select,
+  textarea,
+  .no-print,
+  .sticky,
+  [role="navigation"],
+  [aria-hidden="true"],
+  #root > div > header,
+  #root > div > nav,
+  #root > div > div > aside {
+    display: none !important;
+    visibility: hidden !important;
+    height: 0 !important;
+    width: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    position: absolute !important;
+    left: -9999px !important;
+  }
+
+  /* 3. Neutralize Modal Overlays & Viewport Backdrops */
+  .fixed,
+  .fixed.inset-0,
+  [role="dialog"] {
+    position: static !important;
+    inset: auto !important;
+    background: transparent !important;
+    background-color: transparent !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    display: block !important;
+    height: auto !important;
+    max-height: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  .fixed.inset-0 > div,
+  .fixed.inset-0 > div > div,
+  [role="dialog"] > div {
+    position: static !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    background-color: transparent !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    height: auto !important;
+    max-height: none !important;
+    border-radius: 0 !important;
+  }
+
+  /* Ensure scrollable containers do not clip printable multi-page content */
+  .overflow-y-auto,
+  .overflow-x-auto,
+  .overflow-hidden {
+    overflow: visible !important;
+    max-height: none !important;
+    height: auto !important;
+  }
+
+  /* When printing Report Preview modal, hide the main application screen behind it */
+  body:has(#printable-report-sheet) #root > div > div.flex-1,
+  body:has(.report-a4-page) #root > div > div.flex-1,
+  body:has(#report-preview-modal) #root > div > div.flex-1 {
+    display: none !important;
+  }
+
+  /* When printing Receipt modal in Billing, hide other ledger components */
+  body:has(#receipt-print-area) #root > div > div.flex-1 > aside,
+  body:has(#receipt-print-area) main > div:not(:has(#receipt-print-area)) {
+    display: none !important;
+  }
+
+  /* When printing Doctor Referral Patient Statement, hide main app and display pristine statement */
+  body:has(#doctor-patient-statement-print) #root > div > div.flex-1,
+  body:has(#doctor-patient-modal) #root > div > div.flex-1 {
+    display: none !important;
+  }
+
+  body:has(#doctor-patient-statement-print) #doctor-patient-statement-print {
+    display: block !important;
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    width: 100% !important;
+    max-width: 210mm !important;
+    margin: 0 auto !important;
+    padding: 10mm !important;
+    background: #ffffff !important;
+  }
+
+  /* 4. A4 Clinical Pathology Multi-Page & Single-Page Report Formatting */
+  .report-zoom-wrapper {
+    transform: none !important;
+    zoom: 1 !important;
+  }
+
+  .report-a4-page,
+  #printable-report-sheet {
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
+    position: relative !important;
+    box-sizing: border-box !important;
+    width: 100% !important;
+    max-width: 210mm !important; /* Authentic A4 width */
+    min-height: 290mm !important; /* Fits within 297mm A4 sheet */
+    max-height: 296mm !important;
+    margin: 0 auto !important;
+    background-color: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    overflow: hidden !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* Last page must not trigger a blank subsequent page */
+  .report-a4-page:last-child,
+  .report-a4-page.last-page,
+  #printable-report-sheet:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+
+  /* Preserve high-fidelity clinical colors, ranges, arrows, stamps */
+  .report-a4-page *,
+  #printable-report-sheet * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* Prevent awkward page breaks in the middle of test parameter rows */
+  .report-a4-page table,
+  #printable-report-sheet table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+  }
+
+  .report-a4-page tr,
+  #printable-report-sheet tr {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  .report-a4-page thead,
+  #printable-report-sheet thead {
+    display: table-header-group !important;
+  }
+
+  .report-a4-page tfoot,
+  #printable-report-sheet tfoot {
+    display: table-footer-group !important;
+  }
+
+  /* Keep signature blocks and clinical notes together */
+  .report-a4-page .signature-block,
+  .report-a4-page .signatures-container,
+  .report-a4-page .clinical-remarks,
+  .report-a4-page .report-footer,
+  #printable-report-sheet .signature-block,
+  #printable-report-sheet .signatures-container,
+  #printable-report-sheet .clinical-remarks,
+  #printable-report-sheet .report-footer {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  /* 5. Thermal POS Receipt / Bill Formatting */
+  #receipt-print-area {
+    display: block !important;
+    position: relative !important;
+    box-sizing: border-box !important;
+    width: 76mm !important; /* Perfectly sized for 80mm thermal rolls */
+    max-width: 80mm !important;
+    min-width: 72mm !important;
+    margin: 0 auto !important;
+    padding: 3mm 2mm !important;
+    background-color: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    overflow: visible !important;
+    font-family: 'Courier New', Courier, monospace, system-ui !important;
+    font-size: 9pt !important;
+    line-height: 1.3 !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  #receipt-print-area * {
+    color: #000000 !important;
+    border-color: #000000 !important;
+    background-color: transparent !important;
+    box-shadow: none !important;
+  }
+
+  /* Crisp dividers for thermal print heads */
+  #receipt-print-area .border-dashed {
+    border-bottom: 1px dashed #000000 !important;
+  }
+
+  #receipt-print-area .border-t {
+    border-top: 1px solid #000000 !important;
+  }
+}
+
+/* ========================================================
+   LIVE PATHOLOGY WORKSTATION BANNER ANIMATIONS
+   Smooth GPU-accelerated medical ambient flow & pulse
+   ======================================================== */
+@keyframes workstation-gradient {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes workstation-float-1 {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.35;
+  }
+  50% {
+    transform: translate3d(24px, -16px, 0) scale(1.15);
+    opacity: 0.65;
+  }
+}
+
+@keyframes workstation-float-2 {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.3;
+  }
+  50% {
+    transform: translate3d(-28px, 18px, 0) scale(1.2);
+    opacity: 0.6;
+  }
+}
+
+@keyframes workstation-float-3 {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.25;
+  }
+  50% {
+    transform: translate3d(18px, 20px, 0) scale(0.9);
+    opacity: 0.5;
+  }
+}
+
+@keyframes workstation-ecg-pulse {
+  0% {
+    stroke-dashoffset: 800;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-workstation-bg {
+  background: linear-gradient(-45deg, #f0fdfa, #ecfdf5, #ffffff, #e6fffa, #f0fdfa);
+  background-size: 300% 300%;
+  animation: workstation-gradient 14s ease infinite;
+}
+
+.animate-workstation-float-1 {
+  animation: workstation-float-1 8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-workstation-float-2 {
+  animation: workstation-float-2 11s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-workstation-float-3 {
+  animation: workstation-float-3 9s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-ecg-trace {
+  stroke-dasharray: 800;
+  stroke-dashoffset: 800;
+  animation: workstation-ecg-pulse 4.5s linear infinite;
+}
+
+/* ========================================================
+   DYNAMIC APPLICATION THEME ENGINE (Full System UI)
+   Header, Topbar, Sidebar, Buttons, Badges, Modals & Forms
+   ======================================================== */
+:root {
+  --color-primary: #0d9488;
+  --color-primary-hover: #0f766e;
+  --color-primary-light: #ecfdf5;
+  --color-primary-ring: rgba(13, 148, 136, 0.35);
+  --color-primary-dark: #004D40;
+  --color-primary-medium: #00695C;
+  --color-accent: #14b8a6;
+  --color-sidebar-bg: #ffffff;
+  --color-sidebar-active-bg: #ecfdf5;
+  --color-sidebar-text: #475569;
+  --color-sidebar-active-text: #065f46;
+  --color-topbar-bg: #ffffff;
+  --color-topbar-border: #e2e8f0;
+  --color-topbar-text: #0f172a;
+  --color-badge-bg: #d1fae5;
+  --color-badge-text: #065f46;
+}
+
+/* Base Theme helper classes */
+.theme-btn-primary {
+  background-color: var(--color-primary-medium, var(--color-primary)) !important;
+  color: #ffffff !important;
+  transition: all 0.2s ease-in-out;
+}
+.theme-btn-primary:hover {
+  background-color: var(--color-primary-hover) !important;
+  box-shadow: 0 4px 12px var(--color-primary-ring);
+}
+
+.theme-text-primary {
+  color: var(--color-primary) !important;
+}
+
+.theme-border-primary {
+  border-color: var(--color-primary) !important;
+}
+
+.theme-bg-light {
+  background-color: var(--color-primary-light) !important;
+}
+
+.theme-badge {
+  background-color: var(--color-badge-bg) !important;
+  color: var(--color-badge-text) !important;
+}
+
+/* ========================================================
+   THEME ADAPTATIONS FOR ALL PAGES & FORMS
+   ======================================================== */
+
+/* --- 1. Ocean Blue Theme --- */
+[data-app-theme="ocean-blue"] .bg-\[\#00695C\] {
+  background-color: #1d4ed8 !important;
+}
+[data-app-theme="ocean-blue"] .hover\:bg-\[\#004D40\]:hover {
+  background-color: #1e40af !important;
+}
+[data-app-theme="ocean-blue"] .bg-\[\#004D40\] {
+  background-color: #1e3a8a !important;
+}
+[data-app-theme="ocean-blue"] .hover\:bg-\[\#00382e\]:hover {
+  background-color: #172554 !important;
+}
+[data-app-theme="ocean-blue"] .text-\[\#00695C\],
+[data-app-theme="ocean-blue"] .text-teal-600,
+[data-app-theme="ocean-blue"] .text-teal-700,
+[data-app-theme="ocean-blue"] .text-teal-800 {
+  color: #1d4ed8 !important;
+}
+[data-app-theme="ocean-blue"] .bg-teal-50 {
+  background-color: #eff6ff !important;
+}
+[data-app-theme="ocean-blue"] .bg-teal-100 {
+  background-color: #dbeafe !important;
+}
+[data-app-theme="ocean-blue"] .border-teal-200,
+[data-app-theme="ocean-blue"] .border-teal-300 {
+  border-color: #bfdbfe !important;
+}
+[data-app-theme="ocean-blue"] .border-teal-500,
+[data-app-theme="ocean-blue"] .border-teal-600 {
+  border-color: #2563eb !important;
+}
+[data-app-theme="ocean-blue"] .focus\:ring-teal-600:focus,
+[data-app-theme="ocean-blue"] .focus\:ring-teal-500:focus {
+  border-color: #2563eb !important;
+  --tw-ring-color: rgba(37, 99, 235, 0.4) !important;
+}
+[data-app-theme="ocean-blue"] .animate-workstation-bg {
+  background: linear-gradient(-45deg, #eff6ff, #dbeafe, #ffffff, #e0f2fe, #eff6ff) !important;
+  background-size: 300% 300% !important;
+}
+
+/* --- 2. Royal Violet Theme --- */
+[data-app-theme="royal-violet"] .bg-\[\#00695C\] {
+  background-color: #6d28d9 !important;
+}
+[data-app-theme="royal-violet"] .hover\:bg-\[\#004D40\]:hover {
+  background-color: #5b21b6 !important;
+}
+[data-app-theme="royal-violet"] .bg-\[\#004D40\] {
+  background-color: #4c1d95 !important;
+}
+[data-app-theme="royal-violet"] .hover\:bg-\[\#00382e\]:hover {
+  background-color: #3b0764 !important;
+}
+[data-app-theme="royal-violet"] .text-\[\#00695C\],
+[data-app-theme="royal-violet"] .text-teal-600,
+[data-app-theme="royal-violet"] .text-teal-700,
+[data-app-theme="royal-violet"] .text-teal-800 {
+  color: #6d28d9 !important;
+}
+[data-app-theme="royal-violet"] .bg-teal-50 {
+  background-color: #faf5ff !important;
+}
+[data-app-theme="royal-violet"] .bg-teal-100 {
+  background-color: #f3e8ff !important;
+}
+[data-app-theme="royal-violet"] .border-teal-200,
+[data-app-theme="royal-violet"] .border-teal-300 {
+  border-color: #e9d5ff !important;
+}
+[data-app-theme="royal-violet"] .border-teal-500,
+[data-app-theme="royal-violet"] .border-teal-600 {
+  border-color: #7c3aed !important;
+}
+[data-app-theme="royal-violet"] .focus\:ring-teal-600:focus,
+[data-app-theme="royal-violet"] .focus\:ring-teal-500:focus {
+  border-color: #7c3aed !important;
+  --tw-ring-color: rgba(124, 58, 237, 0.4) !important;
+}
+[data-app-theme="royal-violet"] .animate-workstation-bg {
+  background: linear-gradient(-45deg, #faf5ff, #f3e8ff, #ffffff, #ede9fe, #faf5ff) !important;
+  background-size: 300% 300% !important;
+}
+
+/* --- 3. Warm Amber Theme --- */
+[data-app-theme="warm-amber"] .bg-\[\#00695C\] {
+  background-color: #b45309 !important;
+}
+[data-app-theme="warm-amber"] .hover\:bg-\[\#004D40\]:hover {
+  background-color: #92400e !important;
+}
+[data-app-theme="warm-amber"] .bg-\[\#004D40\] {
+  background-color: #78350f !important;
+}
+[data-app-theme="warm-amber"] .hover\:bg-\[\#00382e\]:hover {
+  background-color: #451a03 !important;
+}
+[data-app-theme="warm-amber"] .text-\[\#00695C\],
+[data-app-theme="warm-amber"] .text-teal-600,
+[data-app-theme="warm-amber"] .text-teal-700,
+[data-app-theme="warm-amber"] .text-teal-800 {
+  color: #b45309 !important;
+}
+[data-app-theme="warm-amber"] .bg-teal-50 {
+  background-color: #fffbeb !important;
+}
+[data-app-theme="warm-amber"] .bg-teal-100 {
+  background-color: #fef3c7 !important;
+}
+[data-app-theme="warm-amber"] .border-teal-200,
+[data-app-theme="warm-amber"] .border-teal-300 {
+  border-color: #fde68a !important;
+}
+[data-app-theme="warm-amber"] .border-teal-500,
+[data-app-theme="warm-amber"] .border-teal-600 {
+  border-color: #d97706 !important;
+}
+[data-app-theme="warm-amber"] .focus\:ring-teal-600:focus,
+[data-app-theme="warm-amber"] .focus\:ring-teal-500:focus {
+  border-color: #d97706 !important;
+  --tw-ring-color: rgba(217, 119, 6, 0.4) !important;
+}
+[data-app-theme="warm-amber"] .animate-workstation-bg {
+  background: linear-gradient(-45deg, #fffbeb, #fef3c7, #ffffff, #ffedd5, #fffbeb) !important;
+  background-size: 300% 300% !important;
+}
+
+/* --- 4. Crimson Rose Theme --- */
+[data-app-theme="crimson-rose"] .bg-\[\#00695C\] {
+  background-color: #be123c !important;
+}
+[data-app-theme="crimson-rose"] .hover\:bg-\[\#004D40\]:hover {
+  background-color: #9f1239 !important;
+}
+[data-app-theme="crimson-rose"] .bg-\[\#004D40\] {
+  background-color: #881337 !important;
+}
+[data-app-theme="crimson-rose"] .hover\:bg-\[\#00382e\]:hover {
+  background-color: #4c0519 !important;
+}
+[data-app-theme="crimson-rose"] .text-\[\#00695C\],
+[data-app-theme="crimson-rose"] .text-teal-600,
+[data-app-theme="crimson-rose"] .text-teal-700,
+[data-app-theme="crimson-rose"] .text-teal-800 {
+  color: #be123c !important;
+}
+[data-app-theme="crimson-rose"] .bg-teal-50 {
+  background-color: #fff1f2 !important;
+}
+[data-app-theme="crimson-rose"] .bg-teal-100 {
+  background-color: #ffe4e6 !important;
+}
+[data-app-theme="crimson-rose"] .border-teal-200,
+[data-app-theme="crimson-rose"] .border-teal-300 {
+  border-color: #fecdd3 !important;
+}
+[data-app-theme="crimson-rose"] .border-teal-500,
+[data-app-theme="crimson-rose"] .border-teal-600 {
+  border-color: #e11d48 !important;
+}
+[data-app-theme="crimson-rose"] .focus\:ring-teal-600:focus,
+[data-app-theme="crimson-rose"] .focus\:ring-teal-500:focus {
+  border-color: #e11d48 !important;
+  --tw-ring-color: rgba(225, 29, 72, 0.4) !important;
+}
+[data-app-theme="crimson-rose"] .animate-workstation-bg {
+  background: linear-gradient(-45deg, #fff1f2, #ffe4e6, #ffffff, #fee2e2, #fff1f2) !important;
+  background-size: 300% 300% !important;
+}
+
+/* --- 5. Midnight Cyan Theme --- */
+[data-app-theme="midnight-cyan"] .bg-\[\#00695C\] {
+  background-color: #0e7490 !important;
+}
+[data-app-theme="midnight-cyan"] .hover\:bg-\[\#004D40\]:hover {
+  background-color: #155e75 !important;
+}
+[data-app-theme="midnight-cyan"] .bg-\[\#004D40\] {
+  background-color: #164e63 !important;
+}
+[data-app-theme="midnight-cyan"] .hover\:bg-\[\#00382e\]:hover {
+  background-color: #083344 !important;
+}
+[data-app-theme="midnight-cyan"] .text-\[\#00695C\],
+[data-app-theme="midnight-cyan"] .text-teal-600,
+[data-app-theme="midnight-cyan"] .text-teal-700,
+[data-app-theme="midnight-cyan"] .text-teal-800 {
+  color: #0e7490 !important;
+}
+[data-app-theme="midnight-cyan"] .bg-teal-50 {
+  background-color: #ecfeff !important;
+}
+[data-app-theme="midnight-cyan"] .bg-teal-100 {
+  background-color: #cffafe !important;
+}
+[data-app-theme="midnight-cyan"] .border-teal-200,
+[data-app-theme="midnight-cyan"] .border-teal-300 {
+  border-color: #a5f3fc !important;
+}
+[data-app-theme="midnight-cyan"] .border-teal-500,
+[data-app-theme="midnight-cyan"] .border-teal-600 {
+  border-color: #0891b2 !important;
+}
+[data-app-theme="midnight-cyan"] .focus\:ring-teal-600:focus,
+[data-app-theme="midnight-cyan"] .focus\:ring-teal-500:focus {
+  border-color: #0891b2 !important;
+  --tw-ring-color: rgba(8, 145, 178, 0.4) !important;
+}
+[data-app-theme="midnight-cyan"] .animate-workstation-bg {
+  background: linear-gradient(-45deg, #ecfeff, #cffafe, #ffffff, #e0f2fe, #ecfeff) !important;
+  background-size: 300% 300% !important;
+}
+
+/* --- 6. Dark Slate Theme --- */
+[data-app-theme="dark-slate"] .bg-\[\#00695C\] {
+  background-color: #2563eb !important;
+}
+[data-app-theme="dark-slate"] .hover\:bg-\[\#004D40\]:hover {
+  background-color: #1d4ed8 !important;
+}
+[data-app-theme="dark-slate"] .bg-\[\#004D40\] {
+  background-color: #0f172a !important;
+}
+[data-app-theme="dark-slate"] .text-\[\#00695C\],
+[data-app-theme="dark-slate"] .text-teal-600,
+[data-app-theme="dark-slate"] .text-teal-700,
+[data-app-theme="dark-slate"] .text-teal-800 {
+  color: #38bdf8 !important;
+}
+[data-app-theme="dark-slate"] .bg-teal-50 {
+  background-color: #1e293b !important;
+}
+[data-app-theme="dark-slate"] .bg-teal-100 {
+  background-color: #334155 !important;
+}
+[data-app-theme="dark-slate"] .border-teal-200,
+[data-app-theme="dark-slate"] .border-teal-300 {
+  border-color: #334155 !important;
+}
+[data-app-theme="dark-slate"] .border-teal-500,
+[data-app-theme="dark-slate"] .border-teal-600 {
+  border-color: #38bdf8 !important;
+}
+[data-app-theme="dark-slate"] .animate-workstation-bg {
+  background: linear-gradient(-45deg, #020617, #0f172a, #1e293b, #334155, #0f172a) !important;
+  background-size: 300% 300% !important;
+}
+
+html.dark-theme body {
+  background-color: #0b1120;
+  color: #f1f5f9;
+}
+
+html.dark-theme .bg-white {
+  background-color: #1e293b;
+  color: #f1f5f9;
+}
+
+html.dark-theme .bg-slate-50,
+html.dark-theme .bg-gray-50 {
+  background-color: #0f172a;
+}
+
+html.dark-theme .border-slate-200,
+html.dark-theme .border-gray-200,
+html.dark-theme .border-slate-100 {
+  border-color: #334155;
+}
+
+html.dark-theme .text-slate-800,
+html.dark-theme .text-gray-900,
+html.dark-theme .text-slate-900 {
+  color: #f8fafc;
+}
+
+html.dark-theme .text-slate-600,
+html.dark-theme .text-gray-600,
+html.dark-theme .text-slate-500 {
+  color: #94a3b8;
+}
+
+/* ========================================================
+   LABNEXUS PRO — 3D EMBOSSED AUTHENTICATION SURFACE SYSTEM
+   Scoped cleanly to the Auth page (Light & Dark themes)
+   ======================================================== */
+
+.auth-viewport-light {
+  background:
+    radial-gradient(960px 540px at 14% 12%, rgba(13, 148, 136, 0.09), transparent 62%),
+    radial-gradient(760px 480px at 86% 88%, rgba(15, 23, 42, 0.07), transparent 60%),
+    linear-gradient(155deg, #eef3f7 0%, #e4ebf2 52%, #dce5ee 100%);
+}
+
+.auth-viewport-dark {
+  background:
+    radial-gradient(880px 520px at 16% 14%, rgba(20, 184, 166, 0.11), transparent 62%),
+    radial-gradient(760px 500px at 85% 85%, rgba(148, 163, 184, 0.07), transparent 60%),
+    linear-gradient(155deg, #060a12 0%, #0b1220 55%, #070d18 100%);
+}
+
+/* Primary 3D Embossed Split Card — Light Mode (layered soft black/grey shadows + porcelain bevel) */
+.auth-card-3d {
+  background: linear-gradient(165deg, #ffffff 0%, #f8fafc 100%);
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.07),
+    0 2px 4px rgba(15, 23, 42, 0.06),
+    0 12px 24px -4px rgba(15, 23, 42, 0.14),
+    0 28px 54px -12px rgba(15, 23, 42, 0.22),
+    0 44px 80px -22px rgba(15, 23, 42, 0.16);
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.auth-card-3d:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.08),
+    0 4px 8px rgba(15, 23, 42, 0.07),
+    0 16px 32px -6px rgba(15, 23, 42, 0.16),
+    0 34px 64px -14px rgba(15, 23, 42, 0.25),
+    0 52px 92px -24px rgba(15, 23, 42, 0.18);
+}
+
+/* Primary 3D Embossed Split Card — Dark Mode (subtle white rim highlights + deep obsidian elevation) */
+.dark .auth-card-3d {
+  background: linear-gradient(165deg, #131c2e 0%, #0d1423 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.20),
+    inset 0 0 28px rgba(255, 255, 255, 0.03),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.65),
+    0 -1px 22px rgba(255, 255, 255, 0.055),
+    0 10px 24px -4px rgba(0, 0, 0, 0.58),
+    0 28px 58px -12px rgba(0, 0, 0, 0.78),
+    0 44px 84px -20px rgba(0, 0, 0, 0.62);
+}
+
+.dark .auth-card-3d:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.26),
+    inset 0 0 32px rgba(255, 255, 255, 0.04),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.70),
+    0 -2px 26px rgba(255, 255, 255, 0.075),
+    0 14px 30px -6px rgba(0, 0, 0, 0.64),
+    0 34px 66px -14px rgba(0, 0, 0, 0.84),
+    0 52px 96px -22px rgba(0, 0, 0, 0.68);
+}
+
+/* Left Clinical Identity Panel (3D tactile clinical depth) */
+.auth-brand-panel {
+  background: linear-gradient(155deg, #063d36 0%, #09584d 48%, #0c6e60 100%);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.dark .auth-brand-panel {
+  background: linear-gradient(155deg, #062825 0%, #083934 52%, #0a4942 100%);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.auth-feature-tile {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.05) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 4px 12px -2px rgba(0, 24, 20, 0.24);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), background-color 180ms ease;
+}
+
+.auth-feature-tile:hover {
+  transform: translateY(-1px);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.07) 100%);
+}
+
+/* Recessed Segmented Tab Track & Raised 3D Thumb */
+.auth-segment-track {
+  background: linear-gradient(180deg, #e5ebf1 0%, #edf2f7 100%);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: inset 0 2px 4px rgba(15, 23, 42, 0.09), inset 0 -1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.dark .auth-segment-track {
+  background: linear-gradient(180deg, #080d18 0%, #0d1424 100%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.65), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.auth-segment-thumb {
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 2px 6px rgba(15, 23, 42, 0.14),
+    0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.dark .auth-segment-thumb {
+  background: linear-gradient(180deg, #1f2b42 0%, #172134 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 4px 12px rgba(0, 0, 0, 0.50);
+}
+
+/* Tactile Recessed Inputs (lift smoothly on focus) */
+.auth-input-recessed {
+  background: #f8fafc;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  box-shadow: inset 0 1.5px 3px rgba(15, 23, 42, 0.07), 0 1px 0 rgba(255, 255, 255, 0.85);
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease, transform 160ms ease;
+}
+
+.auth-input-recessed:focus {
+  background: #ffffff;
+  border-color: #0d9488;
+  box-shadow:
+    0 0 0 3px rgba(13, 148, 136, 0.18),
+    0 4px 12px -2px rgba(15, 23, 42, 0.10);
+}
+
+.dark .auth-input-recessed {
+  background: #0a101d;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.dark .auth-input-recessed:focus {
+  background: #0f172a;
+  border-color: #2dd4bf;
+  box-shadow:
+    0 0 0 3px rgba(45, 212, 191, 0.22),
+    0 0 14px rgba(255, 255, 255, 0.05);
+}
+
+/* Raised 3D Primary Action Button */
+.auth-btn-primary {
+  background: linear-gradient(180deg, #0d7a6c 0%, #095c51 100%);
+  border: 1px solid rgba(6, 78, 59, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 2px 4px rgba(15, 23, 42, 0.16),
+    0 8px 18px -4px rgba(9, 92, 81, 0.42);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 160ms ease, filter 160ms ease;
+}
+
+.auth-btn-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 4px 8px rgba(15, 23, 42, 0.18),
+    0 12px 24px -6px rgba(9, 92, 81, 0.50);
+}
+
+.auth-btn-primary:active:not(:disabled) {
+  transform: translateY(0.5px);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.28),
+    0 2px 6px rgba(15, 23, 42, 0.18);
+}
+
+.dark .auth-btn-primary {
+  background: linear-gradient(180deg, #149686 0%, #0d7669 100%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.30),
+    0 6px 18px -3px rgba(0, 0, 0, 0.60),
+    0 0 16px rgba(20, 184, 166, 0.16);
+}
+
+/* Raised 3D Secondary / Utility Button */
+.auth-btn-secondary {
+  background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 2px 5px rgba(15, 23, 42, 0.08);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 160ms ease, background-color 160ms ease;
+}
+
+.auth-btn-secondary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 5px 12px -2px rgba(15, 23, 42, 0.14);
+}
+
+.dark .auth-btn-secondary {
+  background: linear-gradient(180deg, #1b263b 0%, #131c2e 100%);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+.dark .auth-btn-secondary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.20),
+    0 6px 16px rgba(0, 0, 0, 0.55);
+}
+
+/* Compositor-only panel & toast entrance transitions */
+@keyframes authPanelEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes authToastEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(14px, 0, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.auth-panel-enter {
+  animation: authPanelEnter 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.auth-toast-enter {
+  animation: authToastEnter 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-card-3d,
+  .auth-card-3d:hover,
+  .auth-feature-tile,
+  .auth-feature-tile:hover,
+  .auth-btn-primary,
+  .auth-btn-primary:hover,
+  .auth-btn-secondary,
+  .auth-btn-secondary:hover,
+  .auth-panel-enter,
+  .auth-toast-enter {
+    animation: none !important;
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
+
+

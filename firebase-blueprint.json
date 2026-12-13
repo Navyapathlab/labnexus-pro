@@ -1,0 +1,664 @@
+{
+  "entities": {
+    "LabWorkspace": {
+      "title": "LabWorkspace",
+      "description": "Root workspace summary document for an authenticated LabNexus Pro Firebase user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the workspace owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "labName": {
+          "type": "string",
+          "description": "Display name of the diagnostic laboratory.",
+          "maxLength": 200
+        },
+        "role": {
+          "type": "string",
+          "description": "Workspace account role.",
+          "maxLength": 60
+        },
+        "planStatus": {
+          "type": "string",
+          "description": "Current software activation status.",
+          "maxLength": 40
+        },
+        "totalPatients": {
+          "type": "number",
+          "description": "Count of patients synchronized in cloud workspace."
+        },
+        "totalReports": {
+          "type": "number",
+          "description": "Count of pathology reports synchronized in cloud workspace."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": ["uid", "labName", "role", "planStatus", "totalPatients", "totalReports", "createdAt", "updatedAt"]
+    },
+    "LabPrivateProfile": {
+      "title": "LabPrivateProfile",
+      "description": "PII-isolated private contact details for the laboratory owner.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "ownerName", "email", "phone", "address", "createdAt", "updatedAt"]
+    },
+    "PatientRecord": {
+      "title": "PatientRecord",
+      "description": "Registered diagnostic patient record isolated to the owning workspace.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "regNo": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "age": {
+          "type": "number"
+        },
+        "ageUnit": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "gender": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "mobile": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "patientType": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "refDoctorId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "refDoctorName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "centre": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "registrationDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "financialYear": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "uid", "regNo", "title", "name", "age", "ageUnit", "gender", "mobile", "patientType", "refDoctorId", "refDoctorName", "centre", "active", "createdAt", "updatedAt"]
+    },
+    "DoctorRecord": {
+      "title": "DoctorRecord",
+      "description": "Referring clinician/doctor directory entry scoped to a laboratory workspace.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "qualification": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "specialization": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "mobile": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "regNo": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "centre": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "uid", "name", "qualification", "specialization", "mobile", "centre", "active", "createdAt", "updatedAt"]
+    },
+    "LabTestRecord": {
+      "title": "LabTestRecord",
+      "description": "Pathology test or profile definition in the laboratory catalog.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["TEST", "PROFILE"],
+          "maxLength": 16
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "subCategory": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "testName": {
+          "type": "string",
+          "maxLength": 220
+        },
+        "price": {
+          "type": "number"
+        },
+        "parameters": {
+          "type": "array"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "comments": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "uid", "type", "category", "testName", "price", "parameters", "active", "createdAt", "updatedAt"]
+    },
+    "PathologyReportRecord": {
+      "title": "PathologyReportRecord",
+      "description": "Diagnostic pathology report & billing record isolated under the lab workspace.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reportNo": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "patientId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "patientRegNo": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "patientTitle": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "patientName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "patientAge": {
+          "type": "number"
+        },
+        "patientAgeUnit": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "patientGender": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "patientMobile": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "refDoctorId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "refDoctorName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "centre": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "sampleDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "reportDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Draft", "Pending", "Completed", "Printed", "Verified"],
+          "maxLength": 24
+        },
+        "tests": {
+          "type": "array"
+        },
+        "clinicalNotes": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "technicianName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "pathologistName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "verifiedBy": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "verifiedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "totalAmount": {
+          "type": "number"
+        },
+        "discount": {
+          "type": "number"
+        },
+        "paidAmount": {
+          "type": "number"
+        },
+        "dueAmount": {
+          "type": "number"
+        },
+        "paymentMode": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "billNo": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "uid", "reportNo", "patientId", "patientRegNo", "patientTitle", "patientName", "patientAge", "patientAgeUnit", "patientGender", "patientMobile", "refDoctorId", "refDoctorName", "centre", "sampleDate", "reportDate", "status", "tests", "technicianName", "pathologistName", "totalAmount", "discount", "paidAmount", "dueAmount", "paymentMode", "billNo", "active", "createdAt", "updatedAt"]
+    },
+    "FinancialSessionRecord": {
+      "title": "FinancialSessionRecord",
+      "description": "Financial year ledger summary and archive metadata.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "financialYear": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "startDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "endDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "ARCHIVED", "CLOSED"],
+          "maxLength": 24
+        },
+        "patientCount": {
+          "type": "number"
+        },
+        "reportCount": {
+          "type": "number"
+        },
+        "totalBilled": {
+          "type": "number"
+        },
+        "totalPaid": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "uid", "label", "financialYear", "startDate", "endDate", "status", "patientCount", "reportCount", "totalBilled", "totalPaid", "createdAt", "updatedAt"]
+    },
+    "WorkspaceSettingsRecord": {
+      "title": "WorkspaceSettingsRecord",
+      "description": "Laboratory configuration, appearance theme, and report layout preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "labName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "tagline": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "theme": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "defaultLandingPage": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "autoCloudSync": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "number"
+        },
+        "config": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "labName", "theme", "autoCloudSync", "config", "createdAt", "updatedAt"]
+    },
+    "FinancialSessionArchiveRecord": {
+      "title": "FinancialSessionArchiveRecord",
+      "description": "Archived financial year patient and pathology report records preserved for cross-device recovery.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "patients": {
+          "type": "array"
+        },
+        "reports": {
+          "type": "array"
+        },
+        "archivedUpdatedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "version": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "uid", "sessionId", "patients", "reports", "createdAt", "updatedAt"]
+    },
+    "BrandingAssetChunkRecord": {
+      "title": "BrandingAssetChunkRecord",
+      "description": "Chunked fallback storage for large laboratory branding images (letterhead, logo, signature) when Firebase Storage is unavailable.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "assetKey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "chunkIndex": {
+          "type": "number"
+        },
+        "totalChunks": {
+          "type": "number"
+        },
+        "contentHash": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "data": {
+          "type": "string",
+          "maxLength": 250000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "uid", "assetKey", "chunkIndex", "totalChunks", "data", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/LabWorkspace" },
+      "description": "Trusted platform administrator registry (server/console managed)."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/LabWorkspace" },
+      "description": "Laboratory cloud workspace metadata indexed by Firebase UID."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/LabPrivateProfile" },
+      "description": "PII-isolated private contact details (email, phone, address) for the workspace owner."
+    },
+    "/users/{userId}/patients/{patientId}": {
+      "schema": { "$ref": "#/entities/PatientRecord" },
+      "description": "Registered patients belonging strictly to the owning workspace."
+    },
+    "/users/{userId}/doctors/{doctorId}": {
+      "schema": { "$ref": "#/entities/DoctorRecord" },
+      "description": "Referring doctors belonging strictly to the owning workspace."
+    },
+    "/users/{userId}/tests/{testId}": {
+      "schema": { "$ref": "#/entities/LabTestRecord" },
+      "description": "Diagnostic test and profile catalog items for the owning workspace."
+    },
+    "/users/{userId}/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/PathologyReportRecord" },
+      "description": "Pathology reports and billing records for the owning workspace."
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/FinancialSessionRecord" },
+      "description": "Financial Year session summaries and archive metadata."
+    },
+    "/users/{userId}/sessionArchives/{archiveId}": {
+      "schema": { "$ref": "#/entities/FinancialSessionArchiveRecord" },
+      "description": "Archived financial year patients and pathology reports scoped to the owning workspace."
+    },
+    "/users/{userId}/brandingChunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/BrandingAssetChunkRecord" },
+      "description": "Fallback chunked branding asset storage (letterhead, logo, signature) scoped to the owning workspace."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/WorkspaceSettingsRecord" },
+      "description": "Workspace branding, theme, and report formatting configuration."
+    }
+  }
+}

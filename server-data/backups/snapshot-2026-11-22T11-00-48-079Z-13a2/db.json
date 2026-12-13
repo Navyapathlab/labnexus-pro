@@ -1,0 +1,117 @@
+{
+  "users": [
+    {
+      "id": "usr-admin-master",
+      "accountId": "PX-2026-ADMIN",
+      "name": "Administrator",
+      "username": "admin",
+      "mobile": "",
+      "role": "Administrator",
+      "active": true,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "lastLogin": "2026-11-14T08:35:19.348Z",
+      "registrationDate": "2026-01-01T00:00:00.000Z",
+      "status": "active",
+      "passwordHash": "c02061819564710181a19e7db72ce841:d183a64b34d4adf86cc779f258cf9ee4f58a7ccabd6711e3fd62556bfae3debdf0128fc2d002e51cb883271f36f6365615770b2c7f60794839ad489d4de25d59",
+      "loginCount": 3,
+      "lastLoginIp": "127.0.0.1"
+    }
+  ],
+  "admin": null,
+  "userSessions": [],
+  "auditLogs": [
+    {
+      "id": "aud-1795084625977-t4gg2",
+      "timestamp": "2026-11-19T10:37:05.977Z",
+      "actorType": "system",
+      "actorId": "email-otp-gateway",
+      "actorName": "sh*****@gmail.com",
+      "action": "REGISTER_EMAIL_OTP_SENT",
+      "details": "Dispatched real Email OTP (register) via smtp to sh*****@gmail.com",
+      "ip": "127.0.0.1"
+    },
+    {
+      "id": "aud-1794645319349-c1s55",
+      "timestamp": "2026-11-14T08:35:19.349Z",
+      "actorType": "user",
+      "actorId": "usr-admin-master",
+      "actorName": "Administrator",
+      "action": "USER_LOGIN",
+      "targetUserId": "usr-admin-master",
+      "targetAccountId": "PX-2026-ADMIN",
+      "details": "Operator signed in (admin)",
+      "ip": "127.0.0.1"
+    },
+    {
+      "id": "aud-1794644788085-7wjx2",
+      "timestamp": "2026-11-14T08:26:28.085Z",
+      "actorType": "user",
+      "actorId": "usr-admin-master",
+      "actorName": "Administrator",
+      "action": "USER_LOGIN",
+      "targetUserId": "usr-admin-master",
+      "targetAccountId": "PX-2026-ADMIN",
+      "details": "Operator signed in (admin)",
+      "ip": "127.0.0.1"
+    },
+    {
+      "id": "aud-1794642816880-qxrl6",
+      "timestamp": "2026-11-14T07:53:36.880Z",
+      "actorType": "user",
+      "actorId": "usr-admin-master",
+      "actorName": "Administrator",
+      "action": "USER_LOGIN",
+      "targetUserId": "usr-admin-master",
+      "targetAccountId": "PX-2026-ADMIN",
+      "details": "Operator signed in (admin)",
+      "ip": "127.0.0.1"
+    }
+  ],
+  "license": {
+    "isActivated": true,
+    "productKey": "PERMANENT-LIFETIME-ACCESS",
+    "activatedAt": "2026-01-01T00:00:00.000Z",
+    "expiresAt": "Permanent Lifetime Access",
+    "adminPassword": "12345",
+    "usedKeys": {}
+  },
+  "userLabData": {
+    "default": {
+      "patients": [],
+      "doctors": [],
+      "tests": [],
+      "reports": [],
+      "settings": {
+        "labName": "PathoXpert Diagnostics"
+      },
+      "updatedAt": "2026-11-06T07:20:39.567Z"
+    },
+    "admin": {
+      "patients": [],
+      "doctors": [],
+      "tests": [],
+      "reports": [],
+      "settings": {
+        "labName": "PathoXpert Diagnostics"
+      },
+      "updatedAt": "2026-11-06T08:34:40.638Z",
+      "userId": "usr-admin-master",
+      "accountId": "PX-2026-ADMIN"
+    },
+    "usr-admin-master": {
+      "patients": [],
+      "doctors": [],
+      "tests": [],
+      "reports": [],
+      "settings": {
+        "labName": "PathoXpert Diagnostics"
+      },
+      "updatedAt": "2026-11-06T08:34:40.638Z",
+      "userId": "usr-admin-master",
+      "accountId": "PX-2026-ADMIN",
+      "version": 1,
+      "financialSessions": [],
+      "financialSessionArchives": {}
+    }
+  }
+}

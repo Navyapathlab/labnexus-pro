@@ -1,0 +1,46 @@
+services:
+  - type: web
+    name: pathoxpert-erp
+    runtime: node
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PATHOXPERT_ENV
+        value: production
+      - key: FIREBASE_PROJECT_ID
+        value: labnexus-pro-3d74f
+      - key: PATHOXPERT_DATA_DIR
+        value: /var/data/pathoxpert
+      - key: PATHOXPERT_PERSISTENT_STORAGE
+        value: "true"
+      - key: DISABLE_HMR
+        value: "true"
+      - key: OFFLINE_QUEUE_KEY_SECRET
+        sync: false
+      - key: SUPER_ADMIN_EMAIL
+        sync: false
+      - key: OTP_EMAIL_FROM
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: SENDGRID_API_KEY
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: OTP_WEBHOOK_URL
+        sync: false
+      - key: OTP_WEBHOOK_TOKEN
+        sync: false
+    disk:
+      name: pathoxpert-data
+      mountPath: /var/data
+      sizeGB: 10

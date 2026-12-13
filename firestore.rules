@@ -1,0 +1,664 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =====================================================
+    // Phase 3: Global Security Primitives & Helpers
+    // =====================================================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Pure token-based bootstrapped admin check (safe inside allow list — zero get()/exists() calls)
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email == 'shilusingh987@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    // Full admin check for single-document operations
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function hasWorkspaceAfter(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId)) ||
+        existsAfter(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function isBoundedStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // =====================================================
+    // Validation Blueprints (Anti-Update-Gap)
+    // =====================================================
+    function isValidLabWorkspace(data, userId) {
+      return data.keys().hasAll(['uid', 'labName', 'role', 'planStatus', 'totalPatients', 'totalReports', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'labName', 'role', 'planStatus', 'totalPatients', 'totalReports', 'createdAt', 'updatedAt']) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        isBoundedStr(data.labName, 1, 200) &&
+        isBoundedStr(data.role, 1, 60) &&
+        data.role != 'SUPER_ADMIN' &&
+        isBoundedStr(data.planStatus, 1, 40) &&
+        data.totalPatients is number && data.totalPatients >= 0 &&
+        data.totalReports is number && data.totalReports >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'ownerName', 'email', 'phone', 'address', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'ownerName', 'email', 'phone', 'address', 'createdAt', 'updatedAt']) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        isBoundedStr(data.ownerName, 1, 150) &&
+        isBoundedStr(data.email, 0, 180) &&
+        isBoundedStr(data.phone, 0, 32) &&
+        isBoundedStr(data.address, 0, 400) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPatientRecord(data, userId, patientId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'regNo', 'title', 'name', 'age', 'ageUnit', 'gender',
+          'mobile', 'patientType', 'refDoctorId', 'refDoctorName', 'centre',
+          'active', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'regNo', 'title', 'name', 'age', 'ageUnit', 'gender',
+          'mobile', 'email', 'address', 'patientType', 'refDoctorId', 'refDoctorName',
+          'centre', 'registrationDate', 'active', 'sessionId', 'financialYear',
+          'version', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == patientId &&
+        isValidId(data.id) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        isBoundedStr(data.regNo, 1, 64) &&
+        isBoundedStr(data.title, 1, 24) &&
+        isBoundedStr(data.name, 1, 160) &&
+        data.age is number && data.age >= 0 && data.age <= 150 &&
+        isBoundedStr(data.ageUnit, 1, 16) &&
+        isBoundedStr(data.gender, 1, 16) &&
+        isBoundedStr(data.mobile, 0, 32) &&
+        (!('email' in data) || isBoundedStr(data.email, 0, 180)) &&
+        (!('address' in data) || isBoundedStr(data.address, 0, 400)) &&
+        isBoundedStr(data.patientType, 1, 40) &&
+        isBoundedStr(data.refDoctorId, 0, 128) &&
+        isBoundedStr(data.refDoctorName, 0, 160) &&
+        isBoundedStr(data.centre, 0, 160) &&
+        (!('registrationDate' in data) || isBoundedStr(data.registrationDate, 0, 40)) &&
+        data.active is bool &&
+        (!('sessionId' in data) || isBoundedStr(data.sessionId, 0, 64)) &&
+        (!('financialYear' in data) || isBoundedStr(data.financialYear, 0, 32)) &&
+        (!('version' in data) || (data.version is number && data.version >= 1)) &&
+        (!('clientUpdatedAt' in data) || isBoundedStr(data.clientUpdatedAt, 0, 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDoctorRecord(data, userId, doctorId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'name', 'qualification', 'specialization', 'mobile',
+          'centre', 'active', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'name', 'qualification', 'specialization', 'mobile',
+          'address', 'regNo', 'centre', 'active', 'version', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == doctorId &&
+        isValidId(data.id) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        isBoundedStr(data.name, 1, 160) &&
+        isBoundedStr(data.qualification, 0, 160) &&
+        isBoundedStr(data.specialization, 0, 160) &&
+        isBoundedStr(data.mobile, 0, 32) &&
+        (!('address' in data) || isBoundedStr(data.address, 0, 400)) &&
+        (!('regNo' in data) || isBoundedStr(data.regNo, 0, 80)) &&
+        isBoundedStr(data.centre, 0, 160) &&
+        data.active is bool &&
+        (!('version' in data) || (data.version is number && data.version >= 1)) &&
+        (!('clientUpdatedAt' in data) || isBoundedStr(data.clientUpdatedAt, 0, 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLabTestRecord(data, userId, testId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'type', 'category', 'testName', 'price', 'parameters',
+          'active', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'type', 'category', 'subCategory', 'testName', 'price',
+          'parameters', 'active', 'comments', 'version', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == testId &&
+        isValidId(data.id) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.type in ['TEST', 'PROFILE'] &&
+        isBoundedStr(data.category, 1, 120) &&
+        (!('subCategory' in data) || isBoundedStr(data.subCategory, 0, 120)) &&
+        isBoundedStr(data.testName, 1, 220) &&
+        data.price is number && data.price >= 0 &&
+        data.parameters is list && data.parameters.size() <= 150 &&
+        (data.parameters.size() == 0 || data.parameters[0] is map) &&
+        data.active is bool &&
+        (!('comments' in data) || isBoundedStr(data.comments, 0, 4000)) &&
+        (!('version' in data) || (data.version is number && data.version >= 1)) &&
+        (!('clientUpdatedAt' in data) || isBoundedStr(data.clientUpdatedAt, 0, 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPathologyReport(data, userId, reportId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'reportNo', 'patientId', 'patientRegNo', 'patientTitle',
+          'patientName', 'patientAge', 'patientAgeUnit', 'patientGender',
+          'patientMobile', 'refDoctorId', 'refDoctorName', 'centre',
+          'sampleDate', 'reportDate', 'status', 'tests', 'technicianName',
+          'pathologistName', 'totalAmount', 'discount', 'paidAmount',
+          'dueAmount', 'paymentMode', 'billNo', 'active', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'reportNo', 'patientId', 'patientRegNo', 'patientTitle',
+          'patientName', 'patientAge', 'patientAgeUnit', 'patientGender',
+          'patientMobile', 'refDoctorId', 'refDoctorName', 'centre',
+          'sampleDate', 'reportDate', 'status', 'tests', 'clinicalNotes',
+          'technicianName', 'pathologistName', 'verifiedBy', 'verifiedAt',
+          'totalAmount', 'discount', 'paidAmount', 'dueAmount', 'paymentMode',
+          'billNo', 'active', 'version', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == reportId &&
+        isValidId(data.id) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        isBoundedStr(data.reportNo, 1, 64) &&
+        isBoundedStr(data.patientId, 1, 128) &&
+        isBoundedStr(data.patientRegNo, 0, 64) &&
+        isBoundedStr(data.patientTitle, 0, 24) &&
+        isBoundedStr(data.patientName, 1, 160) &&
+        data.patientAge is number && data.patientAge >= 0 && data.patientAge <= 150 &&
+        isBoundedStr(data.patientAgeUnit, 1, 16) &&
+        isBoundedStr(data.patientGender, 1, 16) &&
+        isBoundedStr(data.patientMobile, 0, 32) &&
+        isBoundedStr(data.refDoctorId, 0, 128) &&
+        isBoundedStr(data.refDoctorName, 0, 160) &&
+        isBoundedStr(data.centre, 0, 160) &&
+        isBoundedStr(data.sampleDate, 0, 40) &&
+        isBoundedStr(data.reportDate, 0, 40) &&
+        data.status in ['Draft', 'Pending', 'Completed', 'Printed', 'Verified'] &&
+        data.tests is list && data.tests.size() <= 100 &&
+        (data.tests.size() == 0 || data.tests[0] is map) &&
+        (!('clinicalNotes' in data) || isBoundedStr(data.clinicalNotes, 0, 4000)) &&
+        isBoundedStr(data.technicianName, 0, 160) &&
+        isBoundedStr(data.pathologistName, 0, 160) &&
+        (!('verifiedBy' in data) || isBoundedStr(data.verifiedBy, 0, 160)) &&
+        (!('verifiedAt' in data) || isBoundedStr(data.verifiedAt, 0, 40)) &&
+        data.totalAmount is number && data.totalAmount >= 0 &&
+        data.discount is number && data.discount >= 0 &&
+        data.paidAmount is number && data.paidAmount >= 0 &&
+        data.dueAmount is number && data.dueAmount >= 0 &&
+        isBoundedStr(data.paymentMode, 1, 32) &&
+        isBoundedStr(data.billNo, 0, 64) &&
+        data.active is bool &&
+        (!('version' in data) || (data.version is number && data.version >= 1)) &&
+        (!('clientUpdatedAt' in data) || isBoundedStr(data.clientUpdatedAt, 0, 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFinancialSession(data, userId, sessionId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'label', 'financialYear', 'startDate', 'endDate',
+          'status', 'patientCount', 'reportCount', 'totalBilled', 'totalPaid',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'label', 'financialYear', 'startDate', 'endDate',
+          'status', 'patientCount', 'reportCount', 'totalBilled', 'totalPaid',
+          'version', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == sessionId &&
+        isValidId(data.id) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        isBoundedStr(data.label, 1, 80) &&
+        isBoundedStr(data.financialYear, 1, 32) &&
+        isBoundedStr(data.startDate, 1, 40) &&
+        isBoundedStr(data.endDate, 1, 40) &&
+        data.status in ['ACTIVE', 'ARCHIVED', 'CLOSED'] &&
+        data.patientCount is number && data.patientCount >= 0 &&
+        data.reportCount is number && data.reportCount >= 0 &&
+        data.totalBilled is number && data.totalBilled >= 0 &&
+        data.totalPaid is number && data.totalPaid >= 0 &&
+        (!('version' in data) || (data.version is number && data.version >= 1)) &&
+        (!('clientUpdatedAt' in data) || isBoundedStr(data.clientUpdatedAt, 0, 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSessionArchive(data, userId, archiveId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'sessionId', 'patients', 'reports', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'sessionId', 'patients', 'reports', 'archivedUpdatedAt',
+          'version', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == archiveId &&
+        isValidId(data.id) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        isBoundedStr(data.sessionId, 1, 128) &&
+        data.patients is list && data.patients.size() <= 500 &&
+        (data.patients.size() == 0 || data.patients[0] is map) &&
+        data.reports is list && data.reports.size() <= 500 &&
+        (data.reports.size() == 0 || data.reports[0] is map) &&
+        (!('archivedUpdatedAt' in data) || isBoundedStr(data.archivedUpdatedAt, 0, 40)) &&
+        (!('version' in data) || (data.version is number && data.version >= 1)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBrandingChunk(data, userId, chunkId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'assetKey', 'chunkIndex', 'totalChunks', 'data', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'assetKey', 'chunkIndex', 'totalChunks', 'contentHash', 'data', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == chunkId &&
+        isValidId(data.id) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        isBoundedStr(data.assetKey, 1, 64) &&
+        data.chunkIndex is number && data.chunkIndex >= 0 && data.chunkIndex <= 50 &&
+        data.totalChunks is number && data.totalChunks >= 1 && data.totalChunks <= 50 &&
+        (!('contentHash' in data) || isBoundedStr(data.contentHash, 0, 80)) &&
+        isBoundedStr(data.data, 1, 250000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceSettings(data, userId) {
+      return data.keys().hasAll(['uid', 'labName', 'theme', 'autoCloudSync', 'config', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'labName', 'tagline', 'theme', 'defaultLandingPage', 'autoCloudSync', 'version', 'config', 'createdAt', 'updatedAt']) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        isBoundedStr(data.labName, 1, 200) &&
+        (!('tagline' in data) || isBoundedStr(data.tagline, 0, 240)) &&
+        isBoundedStr(data.theme, 1, 64) &&
+        (!('defaultLandingPage' in data) || isBoundedStr(data.defaultLandingPage, 0, 64)) &&
+        data.autoCloudSync is bool &&
+        (!('version' in data) || (data.version is number && data.version >= 1)) &&
+        data.config is map &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // =====================================================
+    // Collections & Match Blocks (All Blueprint Paths)
+    // =====================================================
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (existing().uid == request.auth.uid || isBootstrappedAdmin());
+
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidLabWorkspace(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId) &&
+        isValidLabWorkspace(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['labName', 'planStatus', 'totalPatients', 'totalReports', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // PII-Isolated Private Profile (/users/{userId}/private/profile)
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'profile' && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && ((isOwner(userId) && existing().uid == request.auth.uid) || isBootstrappedAdmin());
+
+        allow create: if isValidId(userId) &&
+          isValidId(docId) &&
+          docId == 'profile' &&
+          isOwner(userId) &&
+          isValidPrivateProfile(incoming(), userId) &&
+          hasWorkspaceAfter(userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) &&
+          isValidId(docId) &&
+          docId == 'profile' &&
+          isValidPrivateProfile(incoming(), userId) &&
+          hasWorkspaceAfter(userId) &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() || (
+              isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'email', 'phone', 'address', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Patients Collection
+      match /patients/{patientId} {
+        allow get: if isValidId(userId) && isValidId(patientId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && ((isOwner(userId) && existing().uid == request.auth.uid) || isBootstrappedAdmin());
+
+        allow create: if isValidId(userId) &&
+          isValidId(patientId) &&
+          isOwner(userId) &&
+          isValidPatientRecord(incoming(), userId, patientId) &&
+          hasWorkspaceAfter(userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) &&
+          isValidId(patientId) &&
+          isValidPatientRecord(incoming(), userId, patientId) &&
+          hasWorkspaceAfter(userId) &&
+          incoming().id == existing().id &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() || (
+              isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'regNo', 'title', 'name', 'age', 'ageUnit', 'gender',
+                'mobile', 'email', 'address', 'patientType', 'refDoctorId',
+                'refDoctorName', 'centre', 'registrationDate', 'active',
+                'sessionId', 'financialYear', 'version', 'clientUpdatedAt', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(userId) && isValidId(patientId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Doctors Collection
+      match /doctors/{doctorId} {
+        allow get: if isValidId(userId) && isValidId(doctorId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && ((isOwner(userId) && existing().uid == request.auth.uid) || isBootstrappedAdmin());
+
+        allow create: if isValidId(userId) &&
+          isValidId(doctorId) &&
+          isOwner(userId) &&
+          isValidDoctorRecord(incoming(), userId, doctorId) &&
+          hasWorkspaceAfter(userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) &&
+          isValidId(doctorId) &&
+          isValidDoctorRecord(incoming(), userId, doctorId) &&
+          hasWorkspaceAfter(userId) &&
+          incoming().id == existing().id &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() || (
+              isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'name', 'qualification', 'specialization', 'mobile',
+                'address', 'regNo', 'centre', 'active', 'version', 'clientUpdatedAt', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(userId) && isValidId(doctorId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Lab Tests Collection
+      match /tests/{testId} {
+        allow get: if isValidId(userId) && isValidId(testId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && ((isOwner(userId) && existing().uid == request.auth.uid) || isBootstrappedAdmin());
+
+        allow create: if isValidId(userId) &&
+          isValidId(testId) &&
+          isOwner(userId) &&
+          isValidLabTestRecord(incoming(), userId, testId) &&
+          hasWorkspaceAfter(userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) &&
+          isValidId(testId) &&
+          isValidLabTestRecord(incoming(), userId, testId) &&
+          hasWorkspaceAfter(userId) &&
+          incoming().id == existing().id &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() || (
+              isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'type', 'category', 'subCategory', 'testName', 'price',
+                'parameters', 'active', 'comments', 'version', 'clientUpdatedAt', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(userId) && isValidId(testId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Pathology Reports Collection (Terminal State Lock on 'Verified')
+      match /reports/{reportId} {
+        allow get: if isValidId(userId) && isValidId(reportId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && ((isOwner(userId) && existing().uid == request.auth.uid) || isBootstrappedAdmin());
+
+        allow create: if isValidId(userId) &&
+          isValidId(reportId) &&
+          isOwner(userId) &&
+          isValidPathologyReport(incoming(), userId, reportId) &&
+          hasWorkspaceAfter(userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) &&
+          isValidId(reportId) &&
+          isValidPathologyReport(incoming(), userId, reportId) &&
+          hasWorkspaceAfter(userId) &&
+          incoming().id == existing().id &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() || (
+              isOwner(userId) &&
+              existing().status != 'Verified' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'reportNo', 'patientId', 'patientRegNo', 'patientTitle',
+                'patientName', 'patientAge', 'patientAgeUnit', 'patientGender',
+                'patientMobile', 'refDoctorId', 'refDoctorName', 'centre',
+                'sampleDate', 'reportDate', 'status', 'tests', 'clinicalNotes',
+                'technicianName', 'pathologistName', 'verifiedBy', 'verifiedAt',
+                'totalAmount', 'discount', 'paidAmount', 'dueAmount',
+                'paymentMode', 'billNo', 'active', 'version', 'clientUpdatedAt', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(userId) && isValidId(reportId) && (isAdmin() || (isOwner(userId) && existing().status != 'Verified'));
+      }
+
+      // Financial Year Sessions Collection
+      match /sessions/{sessionId} {
+        allow get: if isValidId(userId) && isValidId(sessionId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && ((isOwner(userId) && existing().uid == request.auth.uid) || isBootstrappedAdmin());
+
+        allow create: if isValidId(userId) &&
+          isValidId(sessionId) &&
+          isOwner(userId) &&
+          isValidFinancialSession(incoming(), userId, sessionId) &&
+          hasWorkspaceAfter(userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) &&
+          isValidId(sessionId) &&
+          isValidFinancialSession(incoming(), userId, sessionId) &&
+          hasWorkspaceAfter(userId) &&
+          incoming().id == existing().id &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() || (
+              isOwner(userId) &&
+              existing().status != 'CLOSED' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'label', 'financialYear', 'startDate', 'endDate', 'status',
+                'patientCount', 'reportCount', 'totalBilled', 'totalPaid',
+                'version', 'clientUpdatedAt', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(userId) && isValidId(sessionId) && isAdmin();
+      }
+
+      // Financial Session Archives Collection (/users/{userId}/sessionArchives/{archiveId})
+      match /sessionArchives/{archiveId} {
+        allow get: if isValidId(userId) && isValidId(archiveId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && ((isOwner(userId) && existing().uid == request.auth.uid) || isBootstrappedAdmin());
+
+        allow create: if isValidId(userId) &&
+          isValidId(archiveId) &&
+          isOwner(userId) &&
+          isValidSessionArchive(incoming(), userId, archiveId) &&
+          hasWorkspaceAfter(userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) &&
+          isValidId(archiveId) &&
+          isValidSessionArchive(incoming(), userId, archiveId) &&
+          hasWorkspaceAfter(userId) &&
+          incoming().id == existing().id &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() || (
+              isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'sessionId', 'patients', 'reports', 'archivedUpdatedAt', 'version', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(userId) && isValidId(archiveId) && isAdmin();
+      }
+
+      // Fallback Chunked Branding Asset Storage (/users/{userId}/brandingChunks/{chunkId})
+      match /brandingChunks/{chunkId} {
+        allow get: if isValidId(userId) && isValidId(chunkId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && ((isOwner(userId) && existing().uid == request.auth.uid) || isBootstrappedAdmin());
+
+        allow create: if isValidId(userId) &&
+          isValidId(chunkId) &&
+          isOwner(userId) &&
+          isValidBrandingChunk(incoming(), userId, chunkId) &&
+          hasWorkspaceAfter(userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) &&
+          isValidId(chunkId) &&
+          isValidBrandingChunk(incoming(), userId, chunkId) &&
+          hasWorkspaceAfter(userId) &&
+          incoming().id == existing().id &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() || (
+              isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'assetKey', 'chunkIndex', 'totalChunks', 'contentHash', 'data', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(userId) && isValidId(chunkId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Workspace Settings Collection (/users/{userId}/settings/workspace)
+      match /settings/{settingId} {
+        allow get: if isValidId(userId) && isValidId(settingId) && settingId == 'workspace' && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && ((isOwner(userId) && existing().uid == request.auth.uid) || isBootstrappedAdmin());
+
+        allow create: if isValidId(userId) &&
+          isValidId(settingId) &&
+          settingId == 'workspace' &&
+          isOwner(userId) &&
+          isValidWorkspaceSettings(incoming(), userId) &&
+          hasWorkspaceAfter(userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) &&
+          isValidId(settingId) &&
+          settingId == 'workspace' &&
+          isValidWorkspaceSettings(incoming(), userId) &&
+          hasWorkspaceAfter(userId) &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() || (
+              isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'labName', 'tagline', 'theme', 'defaultLandingPage',
+                'autoCloudSync', 'version', 'config', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(userId) && isValidId(settingId) && (isOwner(userId) || isAdmin());
+      }
+    }
+  }
+}

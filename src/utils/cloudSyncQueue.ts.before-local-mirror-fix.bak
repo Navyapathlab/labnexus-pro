@@ -1,0 +1,1077 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { DEFAULT_CLOUD_SERVER_URL } from '../data/seedData';
+import {
+  getAuthenticatedExpressUserId,
+  getIndexedDBItem,
+  removeIndexedDBItem,
+  setIndexedDBItem,
+} from './storageManager';
+import { getAuthHeaders, getAuthToken, getStoredPrincipalType } from './authSession';
+
+const LEGACY_QUEUE_META_KEY = 'pathoxpert_cloud_sync_queue_v1';
+const QUEUE_META_PREFIX = 'pathoxpert_cloud_sync_queue_v2_';
+const PAYLOAD_PREFIX = 'pathoxpert_sync_payload_';
+const ENVELOPE_AAD_PREFIX = 'labnexus-offline-queue:v1:';
+
+export type CloudSyncTaskType = 'lab-save' | 'save-public' | 'canonical-pdf';
+
+export interface OfflineQueueKeyMaterial {
+  keyB64: string;
+  keyId?: string;
+  algorithm?: 'AES-256-GCM';
+  isEphemeralFallback?: boolean;
+}
+
+export interface EncryptedOfflineQueueEnvelope {
+  __encrypted: true;
+  v: 1;
+  alg: 'AES-256-GCM';
+  ownerUserId: string;
+  keyId: string;
+  iv: string;
+  ciphertext: string;
+}
+
+export interface CloudSyncQueueMeta {
+  key: string;
+  ownerUserId?: string;
+  operationId: string;
+  type: CloudSyncTaskType;
+  endpoint: string;
+  targetMode: 'same-origin' | 'remote';
+  createdAt: string;
+  retryCount: number;
+  encrypted?: boolean;
+  keyId?: string;
+  lastAttemptAt?: string;
+  lastError?: string;
+}
+
+export interface CloudSyncConflictItem {
+  key: string;
+  ownerUserId?: string;
+  localPayload?: any;
+  serverData?: any;
+  currentVersion?: number;
+  emptyOverwriteBlocked?: boolean;
+  error?: string;
+}
+
+export type CloudSyncFlushBlockedReason =
+  | 'missing-identity'
+  | 'unauthenticated'
+  | 'identity-mismatch'
+  | 'decryption-failed'
+  | 'auth-rejected';
+
+export interface CloudSyncFlushResult {
+  flushed: number;
+  remaining: number;
+  allSynced: boolean;
+  conflicts: CloudSyncConflictItem[];
+  latestVersion?: number;
+  replayedLabSave?: boolean;
+  undecryptableCount?: number;
+  blockedReason?: CloudSyncFlushBlockedReason;
+}
+
+export type CloudSyncEnqueueBlockedReason =
+  | 'missing-identity'
+  | 'encryption-key-unavailable'
+  | 'encryption-failed';
+
+export interface CloudSyncEnqueueResult {
+  queued: boolean;
+  pendingCount: number;
+  blockedReason?: CloudSyncEnqueueBlockedReason;
+  error?: string;
+}
+
+export interface OfflineQueueProtectionSummary {
+  pendingCount: number;
+  encryptedCount: number;
+  unencryptedCount: number;
+  allEncrypted: boolean;
+}
+
+interface ActiveOfflineQueueKey {
+  ownerUserId: string;
+  keyId: string;
+  cryptoKey: CryptoKey;
+}
+
+// Strictly in-memory non-extractable AES-256-GCM key for the currently authenticated Express user.
+// NEVER persisted to localStorage, sessionStorage, IndexedDB, or window globals.
+let activeOfflineQueueKey: ActiveOfflineQueueKey | null = null;
+
+function getWebCrypto(): Crypto | null {
+  if (typeof globalThis !== 'undefined' && globalThis.crypto && globalThis.crypto.subtle) {
+    return globalThis.crypto;
+  }
+  return null;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  if (typeof Buffer !== 'undefined') {
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
+  }
+  let binary = '';
+  const chunkSize = 0x2000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
+  if (typeof Buffer !== 'undefined') {
+    const buf = Buffer.from(b64, 'base64');
+    const out = new Uint8Array(new ArrayBuffer(buf.length));
+    out.set(buf);
+    return out;
+  }
+  const binary = atob(b64);
+  const out = new Uint8Array(new ArrayBuffer(binary.length));
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+function buildQueuePayloadAad(ownerUserId: string, safeKey: string, endpoint: string): Uint8Array<ArrayBuffer> {
+  const encoded = new TextEncoder().encode(`${ENVELOPE_AAD_PREFIX}${ownerUserId}:${safeKey}:${endpoint}`);
+  const out = new Uint8Array(new ArrayBuffer(encoded.byteLength));
+  out.set(encoded);
+  return out;
+}
+
+export function isEncryptedOfflineQueueEnvelope(value: unknown): value is EncryptedOfflineQueueEnvelope {
+  if (!value || typeof value !== 'object') return false;
+  const v = value as Record<string, unknown>;
+  return (
+    v.__encrypted === true &&
+    v.v === 1 &&
+    v.alg === 'AES-256-GCM' &&
+    typeof v.ownerUserId === 'string' &&
+    v.ownerUserId.trim().length > 0 &&
+    typeof v.iv === 'string' &&
+    v.iv.length > 0 &&
+    typeof v.ciphertext === 'string' &&
+    v.ciphertext.length > 0
+  );
+}
+
+async function encryptPayloadWithKey(
+  payload: unknown,
+  keyEntry: ActiveOfflineQueueKey,
+  safeKey: string,
+  endpoint: string
+): Promise<EncryptedOfflineQueueEnvelope | null> {
+  const webCrypto = getWebCrypto();
+  if (!webCrypto?.subtle) return null;
+  const iv = new Uint8Array(new ArrayBuffer(12));
+  webCrypto.getRandomValues(iv);
+  const plaintext = new TextEncoder().encode(JSON.stringify(payload));
+  const aad = buildQueuePayloadAad(keyEntry.ownerUserId, safeKey, endpoint);
+  const cipherBuffer = await webCrypto.subtle.encrypt(
+    { name: 'AES-GCM', iv, additionalData: aad, tagLength: 128 },
+    keyEntry.cryptoKey,
+    plaintext
+  );
+  return {
+    __encrypted: true,
+    v: 1,
+    alg: 'AES-256-GCM',
+    ownerUserId: keyEntry.ownerUserId,
+    keyId: keyEntry.keyId,
+    iv: bytesToBase64(iv),
+    ciphertext: bytesToBase64(new Uint8Array(cipherBuffer)),
+  };
+}
+
+async function decryptPayloadWithKey(
+  envelope: EncryptedOfflineQueueEnvelope,
+  keyEntry: ActiveOfflineQueueKey,
+  safeKey: string,
+  endpoint: string
+): Promise<any> {
+  const webCrypto = getWebCrypto();
+  if (!webCrypto?.subtle) {
+    throw new Error('Web Crypto API unavailable for offline queue decryption.');
+  }
+  if (envelope.ownerUserId !== keyEntry.ownerUserId) {
+    throw new Error('Encrypted offline queue owner mismatch.');
+  }
+  const iv = base64ToBytes(envelope.iv);
+  const cipherBytes = base64ToBytes(envelope.ciphertext);
+  const aad = buildQueuePayloadAad(keyEntry.ownerUserId, safeKey, endpoint);
+  const plainBuffer = await webCrypto.subtle.decrypt(
+    { name: 'AES-GCM', iv, additionalData: aad, tagLength: 128 },
+    keyEntry.cryptoKey,
+    cipherBytes
+  );
+  const decoded = new TextDecoder().decode(plainBuffer);
+  return JSON.parse(decoded);
+}
+
+/**
+ * Loads the server-derived per-user AES-256-GCM key into an in-memory non-extractable
+ * CryptoKey bound strictly to the authenticated Express user ID.
+ * Passing null clears any active key immediately.
+ */
+export async function setOfflineQueueEncryptionKey(
+  ownerUserId?: string | null,
+  keyMaterial?: OfflineQueueKeyMaterial | null
+): Promise<boolean> {
+  // Always erase any prior user's key first so account switches can never overlap
+  activeOfflineQueueKey = null;
+
+  const trimmedOwner = typeof ownerUserId === 'string' ? ownerUserId.trim() : '';
+  if (!trimmedOwner || !keyMaterial?.keyB64) {
+    return false;
+  }
+
+  const webCrypto = getWebCrypto();
+  if (!webCrypto?.subtle) {
+    return false;
+  }
+
+  try {
+    const rawKeyBytes = base64ToBytes(keyMaterial.keyB64);
+    if (rawKeyBytes.byteLength !== 32) {
+      return false;
+    }
+    const cryptoKey = await webCrypto.subtle.importKey(
+      'raw',
+      rawKeyBytes,
+      { name: 'AES-GCM', length: 256 },
+      false, // non-extractable
+      ['encrypt', 'decrypt']
+    );
+    activeOfflineQueueKey = {
+      ownerUserId: trimmedOwner,
+      keyId: String(keyMaterial.keyId || 'v1'),
+      cryptoKey,
+    };
+    return true;
+  } catch {
+    activeOfflineQueueKey = null;
+    return false;
+  }
+}
+
+/**
+ * Immediately wipes the active user's in-memory AES-256-GCM queue encryption key.
+ * Called on logout, account switch, session expiration, and Super Admin sign-in.
+ */
+export function clearOfflineQueueEncryptionKey(): void {
+  activeOfflineQueueKey = null;
+}
+
+/**
+ * Returns true if an in-memory AES-256-GCM encryption key is currently loaded
+ * (optionally matching a specific authenticated Express user ID).
+ */
+export function hasOfflineQueueEncryptionKey(ownerUserId?: string | null): boolean {
+  if (!activeOfflineQueueKey) return false;
+  if (ownerUserId === undefined) return true;
+  const trimmed = typeof ownerUserId === 'string' ? ownerUserId.trim() : '';
+  return Boolean(trimmed && activeOfflineQueueKey.ownerUserId === trimmed);
+}
+
+/**
+ * Fetches the authenticated Express user's deterministic AES-256-GCM offline queue key
+ * from the server when online, verifying the returned `userId` matches `activeUserId`.
+ */
+export async function ensureOfflineQueueKeyFromServer(
+  configuredBaseUrl?: string,
+  activeUserId?: string | null
+): Promise<boolean> {
+  const trimmedOwner = typeof activeUserId === 'string' ? activeUserId.trim() : '';
+  if (!trimmedOwner) return false;
+  if (hasOfflineQueueEncryptionKey(trimmedOwner)) return true;
+
+  if (!getAuthToken() || getStoredPrincipalType() === 'super_admin') {
+    return false;
+  }
+  const storedExpressUserId = getAuthenticatedExpressUserId();
+  if (storedExpressUserId && storedExpressUserId !== trimmedOwner) {
+    return false;
+  }
+
+  const keyUrl = configuredBaseUrl
+    ? `${normalizeCloudServerUrl(configuredBaseUrl)}/api/auth/offline-queue-key`
+    : '/api/auth/offline-queue-key';
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    const res = await fetch(keyUrl, {
+      method: 'GET',
+      headers: getAuthHeaders(),
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+    if (!res.ok) return false;
+    const data = await res.json().catch(() => null);
+    if (!data?.success || data.userId !== trimmedOwner || !data.offlineQueueKey?.keyB64) {
+      return false;
+    }
+    return await setOfflineQueueEncryptionKey(trimmedOwner, data.offlineQueueKey);
+  } catch {
+    return false;
+  }
+}
+
+function encodeScopeId(ownerUserId?: string | null): string | null {
+  const trimmed = typeof ownerUserId === 'string' ? ownerUserId.trim() : '';
+  if (!trimmed) return null;
+  return encodeURIComponent(trimmed);
+}
+
+function getQueueMetaKey(ownerUserId?: string | null): string | null {
+  const encoded = encodeScopeId(ownerUserId);
+  return encoded ? `${QUEUE_META_PREFIX}${encoded}` : null;
+}
+
+function getPayloadStorageKey(key: string, ownerUserId?: string | null): string | null {
+  const encoded = encodeScopeId(ownerUserId);
+  if (!encoded) return null;
+  const safeKey = key.replace(/[^a-zA-Z0-9:_-]/g, '_');
+  return `${PAYLOAD_PREFIX}${encoded}_${safeKey}`;
+}
+
+export function normalizeCloudServerUrl(rawUrl?: string): string {
+  const trimmed = (rawUrl || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return DEFAULT_CLOUD_SERVER_URL;
+  if (!/^https?:\/\//i.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+  return trimmed;
+}
+
+export function resolvePublicCloudOrigin(configuredUrl?: string): string {
+  if (typeof window === 'undefined') {
+    return normalizeCloudServerUrl(configuredUrl);
+  }
+  const currentOrigin = window.location?.origin || '';
+  if (currentOrigin.includes('localhost') || currentOrigin.includes('127.0.0.1')) {
+    return normalizeCloudServerUrl(configuredUrl || currentOrigin);
+  }
+  return currentOrigin;
+}
+
+export function shouldMirrorToRemoteCloud(configuredUrl?: string): boolean {
+  if (typeof window === 'undefined') return false;
+  const remoteOrigin = normalizeCloudServerUrl(configuredUrl);
+  const currentOrigin = (window.location?.origin || '').replace(/\/+$/, '');
+  return Boolean(configuredUrl && remoteOrigin && remoteOrigin !== currentOrigin);
+}
+
+/**
+ * Deduplicates clinical record arrays by `id` (keeping the latest entry) so repeated offline
+ * queue replays can NEVER create duplicate patients, doctors, tests, reports, or billing entries.
+ */
+export function deduplicateLabSavePayload(payload: any): any {
+  if (!payload || typeof payload !== 'object') return payload;
+  const dedupeById = (arr: unknown) => {
+    if (!Array.isArray(arr)) return arr;
+    const map = new Map<string, any>();
+    for (const item of arr) {
+      if (item && typeof item === 'object' && typeof (item as any).id === 'string' && (item as any).id.trim()) {
+        map.set((item as any).id, item);
+      }
+    }
+    return Array.from(map.values());
+  };
+
+  return {
+    ...payload,
+    ...(Array.isArray(payload.patients) ? { patients: dedupeById(payload.patients) } : {}),
+    ...(Array.isArray(payload.doctors) ? { doctors: dedupeById(payload.doctors) } : {}),
+    ...(Array.isArray(payload.tests) ? { tests: dedupeById(payload.tests) } : {}),
+    ...(Array.isArray(payload.reports) ? { reports: dedupeById(payload.reports) } : {}),
+    ...(Array.isArray(payload.financialSessions) ? { financialSessions: dedupeById(payload.financialSessions) } : {}),
+  };
+}
+
+function readQueueMeta(ownerUserId?: string | null): CloudSyncQueueMeta[] {
+  if (typeof localStorage === 'undefined') return [];
+  const metaKey = getQueueMetaKey(ownerUserId);
+  if (!metaKey) return [];
+  const normalizedOwner = String(ownerUserId).trim();
+  try {
+    const raw = localStorage.getItem(metaKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item) => !item?.ownerUserId || item.ownerUserId === normalizedOwner);
+  } catch {
+    return [];
+  }
+}
+
+function writeQueueMeta(items: CloudSyncQueueMeta[], ownerUserId?: string | null): void {
+  if (typeof localStorage === 'undefined') return;
+  const metaKey = getQueueMetaKey(ownerUserId);
+  if (!metaKey) return;
+  try {
+    if (items.length === 0) {
+      localStorage.removeItem(metaKey);
+    } else {
+      localStorage.setItem(metaKey, JSON.stringify(items));
+    }
+  } catch {}
+}
+
+export function getPendingCloudSyncCount(ownerUserId?: string | null): number {
+  return readQueueMeta(ownerUserId).length;
+}
+
+export function getPendingCloudSyncItems(ownerUserId?: string | null): CloudSyncQueueMeta[] {
+  return readQueueMeta(ownerUserId);
+}
+
+/**
+ * Inspects actual IndexedDB entries for a user's pending queue to report accurately
+ * how many queued payloads are AES-256-GCM encrypted vs unencrypted.
+ */
+export async function getOfflineQueueProtectionSummary(
+  ownerUserId?: string | null
+): Promise<OfflineQueueProtectionSummary> {
+  const items = readQueueMeta(ownerUserId);
+  if (items.length === 0) {
+    return { pendingCount: 0, encryptedCount: 0, unencryptedCount: 0, allEncrypted: true };
+  }
+  let encryptedCount = 0;
+  let unencryptedCount = 0;
+  for (const item of items) {
+    const payloadKey = getPayloadStorageKey(item.key, item.ownerUserId || ownerUserId);
+    if (!payloadKey) continue;
+    const stored = await getIndexedDBItem<any>(payloadKey);
+    if (isEncryptedOfflineQueueEnvelope(stored)) {
+      encryptedCount++;
+    } else if (stored !== null) {
+      unencryptedCount++;
+    }
+  }
+  return {
+    pendingCount: items.length,
+    encryptedCount,
+    unencryptedCount,
+    allEncrypted: unencryptedCount === 0,
+  };
+}
+
+/**
+ * Atomically detaches and wipes the global in-memory encryption key synchronously on logout,
+ * then seals any unencrypted pending items for `ownerUserId` with AES-256-GCM using the
+ * detached local key reference (if it belonged to `ownerUserId`) before returning.
+ * NEVER discards or reassigns pending items.
+ */
+export function sealAndClearOfflineQueueKeyForLogout(
+  ownerUserId?: string | null
+): Promise<OfflineQueueProtectionSummary> {
+  // Synchronously wipe the global key reference first so no subsequent code or next user can access it
+  const detachedKey = activeOfflineQueueKey;
+  activeOfflineQueueKey = null;
+
+  const trimmedOwner = typeof ownerUserId === 'string' ? ownerUserId.trim() : '';
+  if (!trimmedOwner) {
+    return Promise.resolve({ pendingCount: 0, encryptedCount: 0, unencryptedCount: 0, allEncrypted: true });
+  }
+
+  return (async (): Promise<OfflineQueueProtectionSummary> => {
+    const items = readQueueMeta(trimmedOwner);
+    if (items.length === 0) {
+      return { pendingCount: 0, encryptedCount: 0, unencryptedCount: 0, allEncrypted: true };
+    }
+
+    let encryptedCount = 0;
+    let unencryptedCount = 0;
+    let metaChanged = false;
+    const updatedMeta: CloudSyncQueueMeta[] = [];
+
+    for (const item of items) {
+      const payloadKey = getPayloadStorageKey(item.key, trimmedOwner);
+      if (!payloadKey) {
+        updatedMeta.push(item);
+        continue;
+      }
+      const stored = await getIndexedDBItem<any>(payloadKey);
+      if (isEncryptedOfflineQueueEnvelope(stored)) {
+        encryptedCount++;
+        if (!item.encrypted || item.keyId !== stored.keyId) {
+          updatedMeta.push({ ...item, encrypted: true, keyId: stored.keyId });
+          metaChanged = true;
+        } else {
+          updatedMeta.push(item);
+        }
+        continue;
+      }
+
+      if (stored !== null && detachedKey && detachedKey.ownerUserId === trimmedOwner) {
+        try {
+          const sealed = await encryptPayloadWithKey(stored, detachedKey, item.key, item.endpoint);
+          if (sealed) {
+            await setIndexedDBItem(payloadKey, sealed);
+            encryptedCount++;
+            updatedMeta.push({ ...item, encrypted: true, keyId: sealed.keyId });
+            metaChanged = true;
+            continue;
+          }
+        } catch {}
+      }
+
+      if (stored !== null) {
+        unencryptedCount++;
+      }
+      // Preserve existing metadata entry untouched without ever writing plaintext fallback flags
+      updatedMeta.push(item);
+    }
+
+    if (metaChanged) {
+      writeQueueMeta(updatedMeta, trimmedOwner);
+    }
+
+    return {
+      pendingCount: updatedMeta.length,
+      encryptedCount,
+      unencryptedCount,
+      allEncrypted: unencryptedCount === 0,
+    };
+  })();
+}
+
+/**
+ * Removes a single resolved conflict/synced task from both metadata and IndexedDB.
+ * Called ONLY after HTTP 200 OK confirms persistence (never prematurely on 409!).
+ */
+export async function completeCloudSyncTask(key: string, ownerUserId?: string | null): Promise<number> {
+  const safeKey = key.replace(/[^a-zA-Z0-9:_-]/g, '_');
+  const payloadKey = getPayloadStorageKey(safeKey, ownerUserId);
+  if (!payloadKey) return 0;
+  const next = readQueueMeta(ownerUserId).filter((item) => item.key !== safeKey);
+  writeQueueMeta(next, ownerUserId);
+  await removeIndexedDBItem(payloadKey);
+  return next.length;
+}
+
+/**
+ * Clears all queued offline tasks ONLY for a specific authenticated Express user.
+ * Never deletes other users' queues or pre-existing unscoped legacy queue keys.
+ */
+export async function clearCloudSyncQueueForUser(ownerUserId?: string | null): Promise<void> {
+  const encoded = encodeScopeId(ownerUserId);
+  if (!encoded) return;
+  const items = readQueueMeta(ownerUserId);
+  for (const item of items) {
+    const payloadKey = getPayloadStorageKey(item.key, ownerUserId);
+    if (payloadKey) {
+      await removeIndexedDBItem(payloadKey).catch(() => {});
+    }
+  }
+  writeQueueMeta([], ownerUserId);
+}
+
+/**
+ * Fail-closed offline clinical queue writer.
+ * Requires a valid authenticated Express user ID AND an active in-memory AES-256-GCM key
+ * bound to that exact owner. NEVER writes plaintext clinical payloads to IndexedDB or
+ * localStorage, and NEVER overwrites or deletes existing encrypted pending queues on failure.
+ */
+export async function enqueueCloudSyncTaskDetailed(
+  key: string,
+  type: CloudSyncTaskType,
+  endpoint: string,
+  payload: unknown,
+  targetMode: 'same-origin' | 'remote' = 'remote',
+  ownerUserId?: string | null
+): Promise<CloudSyncEnqueueResult> {
+  const rawOwner =
+    (typeof ownerUserId === 'string' && ownerUserId.trim()) ||
+    (payload && typeof payload === 'object' && typeof (payload as any).userId === 'string' && (payload as any).userId.trim()) ||
+    '';
+  if (!rawOwner) {
+    return {
+      queued: false,
+      pendingCount: 0,
+      blockedReason: 'missing-identity',
+      error: 'Cannot queue offline changes without an authenticated account identity.',
+    };
+  }
+  const resolvedOwner = rawOwner;
+
+  const safeKey = key.replace(/[^a-zA-Z0-9:_-]/g, '_');
+  const payloadKey = getPayloadStorageKey(safeKey, resolvedOwner);
+  if (!payloadKey) {
+    return {
+      queued: false,
+      pendingCount: 0,
+      blockedReason: 'missing-identity',
+      error: 'Invalid account identity for offline sync queue.',
+    };
+  }
+
+  const existingQueue = readQueueMeta(resolvedOwner);
+
+  // Fail closed when the per-user in-memory AES-256-GCM key or Web Crypto is unavailable.
+  // Existing encrypted pending entries in IndexedDB & localStorage remain completely untouched.
+  if (
+    !activeOfflineQueueKey ||
+    activeOfflineQueueKey.ownerUserId !== resolvedOwner ||
+    !getWebCrypto()?.subtle
+  ) {
+    return {
+      queued: false,
+      pendingCount: existingQueue.length,
+      blockedReason: 'encryption-key-unavailable',
+      error:
+        'Offline encryption key is unavailable. Reconnect and sign in online to restore session encryption before saving new offline edits. Existing encrypted pending edits remain safely preserved.',
+    };
+  }
+
+  const operationId = `op_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const sanitizedPayload = type === 'lab-save' ? deduplicateLabSavePayload(payload) : payload;
+  const wrappedPayload = {
+    ...(sanitizedPayload && typeof sanitizedPayload === 'object' ? sanitizedPayload : { value: sanitizedPayload }),
+    __queueOperationId: operationId,
+    __ownerUserId: resolvedOwner,
+  };
+
+  let encryptedEnvelope: EncryptedOfflineQueueEnvelope | null = null;
+  try {
+    encryptedEnvelope = await encryptPayloadWithKey(
+      wrappedPayload,
+      activeOfflineQueueKey,
+      safeKey,
+      endpoint
+    );
+  } catch {
+    encryptedEnvelope = null;
+  }
+
+  if (!isEncryptedOfflineQueueEnvelope(encryptedEnvelope)) {
+    return {
+      queued: false,
+      pendingCount: existingQueue.length,
+      blockedReason: 'encryption-failed',
+      error:
+        'Could not encrypt offline edit. Reconnect and sign in online before retrying. Existing encrypted pending edits remain safely preserved.',
+    };
+  }
+
+  await setIndexedDBItem(payloadKey, encryptedEnvelope);
+
+  // Coalesce by deterministic key within this user's own scoped queue (non-clinical metadata only)
+  const queue = existingQueue.filter((item) => item.key !== safeKey);
+  queue.push({
+    key: safeKey,
+    ownerUserId: resolvedOwner,
+    operationId,
+    type,
+    endpoint,
+    targetMode,
+    createdAt: new Date().toISOString(),
+    retryCount: 0,
+    encrypted: true,
+    keyId: encryptedEnvelope.keyId,
+  });
+  writeQueueMeta(queue, resolvedOwner);
+  return { queued: true, pendingCount: queue.length };
+}
+
+export async function enqueueCloudSyncTask(
+  key: string,
+  type: CloudSyncTaskType,
+  endpoint: string,
+  payload: unknown,
+  targetMode: 'same-origin' | 'remote' = 'remote',
+  ownerUserId?: string | null
+): Promise<number> {
+  const res = await enqueueCloudSyncTaskDetailed(key, type, endpoint, payload, targetMode, ownerUserId);
+  return res.pendingCount;
+}
+
+const activeFlushByScope = new Map<string, Promise<CloudSyncFlushResult>>();
+
+export async function flushCloudSyncQueue(
+  configuredUrl?: string,
+  activeUserId?: string | null
+): Promise<CloudSyncFlushResult> {
+  const trimmedActiveUserId = typeof activeUserId === 'string' ? activeUserId.trim() : '';
+  const scopeKey = encodeScopeId(trimmedActiveUserId);
+  if (!scopeKey || !trimmedActiveUserId) {
+    return {
+      flushed: 0,
+      remaining: 0,
+      allSynced: true,
+      conflicts: [],
+      replayedLabSave: false,
+      undecryptableCount: 0,
+      blockedReason: 'missing-identity',
+    };
+  }
+  const existingFlush = activeFlushByScope.get(scopeKey);
+  if (existingFlush) return existingFlush;
+
+  const flushPromise = (async (): Promise<CloudSyncFlushResult> => {
+    const queue = readQueueMeta(trimmedActiveUserId);
+    if (queue.length === 0) {
+      return {
+        flushed: 0,
+        remaining: 0,
+        allSynced: true,
+        conflicts: [],
+        replayedLabSave: false,
+        undecryptableCount: 0,
+      };
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return {
+        flushed: 0,
+        remaining: queue.length,
+        allSynced: false,
+        conflicts: [],
+        replayedLabSave: false,
+        undecryptableCount: 0,
+      };
+    }
+
+    // Strict authentication & Express user-identity gate:
+    // NEVER replay any queue without an active lab-user Bearer token, and NEVER replay
+    // User A's queue when User B (or Super Admin) is authenticated.
+    if (!getAuthToken() || getStoredPrincipalType() === 'super_admin') {
+      return {
+        flushed: 0,
+        remaining: queue.length,
+        allSynced: false,
+        conflicts: [],
+        replayedLabSave: false,
+        undecryptableCount: 0,
+        blockedReason: 'unauthenticated',
+      };
+    }
+
+    const storedExpressUserId = getAuthenticatedExpressUserId();
+    if (storedExpressUserId && storedExpressUserId !== trimmedActiveUserId) {
+      return {
+        flushed: 0,
+        remaining: queue.length,
+        allSynced: false,
+        conflicts: [],
+        replayedLabSave: false,
+        undecryptableCount: 0,
+        blockedReason: 'identity-mismatch',
+      };
+    }
+
+    const remoteBase = normalizeCloudServerUrl(configuredUrl);
+    const remaining: CloudSyncQueueMeta[] = [];
+    const conflicts: CloudSyncConflictItem[] = [];
+    let flushed = 0;
+    let latestVersion: number | undefined;
+    let replayedLabSave = false;
+    let undecryptableCount = 0;
+    let blockedReason: CloudSyncFlushBlockedReason | undefined;
+
+    for (let i = 0; i < queue.length; i++) {
+      const item = queue[i];
+
+      // Strict tenant isolation: never replay another user's queued mutation
+      if (item.ownerUserId && item.ownerUserId !== trimmedActiveUserId) {
+        remaining.push(item);
+        continue;
+      }
+
+      const targetUrl =
+        item.targetMode === 'same-origin'
+          ? item.endpoint
+          : `${remoteBase}${item.endpoint}`;
+
+      try {
+        const payloadKey = getPayloadStorageKey(item.key, item.ownerUserId || trimmedActiveUserId);
+        if (!payloadKey) {
+          remaining.push(item);
+          continue;
+        }
+        const storedRecord = await getIndexedDBItem<any>(payloadKey);
+        if (!storedRecord) {
+          flushed++;
+          continue;
+        }
+
+        if (!isEncryptedOfflineQueueEnvelope(storedRecord)) {
+          // Strict fail-closed replay: refuse unencrypted records without deleting or transmitting them
+          undecryptableCount++;
+          blockedReason = blockedReason || 'decryption-failed';
+          remaining.push({
+            ...item,
+            retryCount: (item.retryCount || 0) + 1,
+            lastAttemptAt: new Date().toISOString(),
+            lastError: 'Unencrypted offline queue record rejected; preserved without replay.',
+          });
+          continue;
+        }
+
+        if (storedRecord.ownerUserId !== trimmedActiveUserId) {
+          undecryptableCount++;
+          blockedReason = blockedReason || 'identity-mismatch';
+          remaining.push({
+            ...item,
+            lastAttemptAt: new Date().toISOString(),
+            lastError: 'Encrypted offline payload owner mismatch; preserved without replay.',
+          });
+          continue;
+        }
+
+        if (!hasOfflineQueueEncryptionKey(trimmedActiveUserId)) {
+          const keyBase = item.targetMode === 'same-origin' ? undefined : remoteBase;
+          await ensureOfflineQueueKeyFromServer(keyBase, trimmedActiveUserId);
+        }
+
+        if (!activeOfflineQueueKey || activeOfflineQueueKey.ownerUserId !== trimmedActiveUserId) {
+          undecryptableCount++;
+          blockedReason = blockedReason || 'decryption-failed';
+          remaining.push({
+            ...item,
+            retryCount: (item.retryCount || 0) + 1,
+            lastAttemptAt: new Date().toISOString(),
+            lastError: 'Offline queue encryption key unavailable for this account; preserved safely.',
+          });
+          continue;
+        }
+
+        let rawPayload: any;
+        try {
+          rawPayload = await decryptPayloadWithKey(
+            storedRecord,
+            activeOfflineQueueKey,
+            item.key,
+            item.endpoint
+          );
+        } catch {
+          undecryptableCount++;
+          blockedReason = blockedReason || 'decryption-failed';
+          remaining.push({
+            ...item,
+            retryCount: (item.retryCount || 0) + 1,
+            lastAttemptAt: new Date().toISOString(),
+            lastError: 'Encrypted offline payload could not be decrypted with the active session key; preserved safely.',
+          });
+          continue;
+        }
+
+        // Verify payload-level owner match before sending (NEVER replay User A's payload under User B's token)
+        if (rawPayload.__ownerUserId && rawPayload.__ownerUserId !== trimmedActiveUserId) {
+          blockedReason = blockedReason || 'identity-mismatch';
+          remaining.push(item);
+          continue;
+        }
+        if (
+          typeof rawPayload.userId === 'string' &&
+          rawPayload.userId.trim() &&
+          rawPayload.userId.trim() !== trimmedActiveUserId
+        ) {
+          blockedReason = blockedReason || 'identity-mismatch';
+          remaining.push(item);
+          continue;
+        }
+
+        const { __ownerUserId: _ignoredOwner, __queueOperationId: _ignoredOp, ...strippedPayload } = rawPayload;
+        const cleanPayload =
+          item.type === 'lab-save' ? deduplicateLabSavePayload(strippedPayload) : strippedPayload;
+
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 15000);
+        const res = await fetch(targetUrl, {
+          method: 'POST',
+          headers: getAuthHeaders({
+            'Content-Type': 'application/json',
+            'X-Idempotency-Key': item.operationId,
+          }),
+          body: JSON.stringify(cleanPayload),
+          signal: controller.signal,
+        });
+        clearTimeout(timeout);
+
+        if (res.status === 409) {
+          // CRITICAL DATA SAFETY: NEVER delete the IndexedDB payload on HTTP 409!
+          // Keep it safely queued (still encrypted in IndexedDB) and pass BOTH localPayload
+          // and serverData to the caller for deterministic 3-way merge & re-save.
+          // Caller calls completeCloudSyncTask() only after HTTP 200.
+          const conflictJson = await res.json().catch(() => ({}));
+          conflicts.push({
+            key: item.key,
+            ownerUserId: item.ownerUserId || trimmedActiveUserId,
+            localPayload: cleanPayload,
+            serverData: conflictJson?.serverData,
+            currentVersion: conflictJson?.currentVersion,
+            emptyOverwriteBlocked: Boolean(conflictJson?.emptyOverwriteBlocked),
+            error: conflictJson?.error || 'Version conflict during offline replay.',
+          });
+          remaining.push({
+            ...item,
+            retryCount: (item.retryCount || 0) + 1,
+            lastAttemptAt: new Date().toISOString(),
+            lastError: conflictJson?.error || 'HTTP 409 conflict pending 3-way merge',
+          });
+          continue;
+        }
+
+        if (res.status === 401 || res.status === 403) {
+          blockedReason = blockedReason || 'auth-rejected';
+          remaining.push({
+            ...item,
+            retryCount: (item.retryCount || 0) + 1,
+            lastAttemptAt: new Date().toISOString(),
+            lastError: `Auth HTTP ${res.status}`,
+          });
+          remaining.push(...queue.slice(i + 1));
+          break;
+        }
+
+        if (!res.ok) {
+          remaining.push({
+            ...item,
+            retryCount: (item.retryCount || 0) + 1,
+            lastAttemptAt: new Date().toISOString(),
+            lastError: `HTTP ${res.status}`,
+          });
+          remaining.push(...queue.slice(i + 1));
+          break;
+        }
+
+        const okJson = await res.json().catch(() => ({}));
+        if (typeof okJson?.version === 'number') {
+          latestVersion = okJson.version;
+        }
+        if (item.type === 'lab-save') {
+          replayedLabSave = true;
+        }
+
+        await removeIndexedDBItem(payloadKey);
+        flushed++;
+      } catch (err: any) {
+        remaining.push({
+          ...item,
+          retryCount: (item.retryCount || 0) + 1,
+          lastAttemptAt: new Date().toISOString(),
+          lastError: err?.message || 'Network unavailable',
+        });
+        remaining.push(...queue.slice(i + 1));
+        break;
+      }
+    }
+
+    writeQueueMeta(remaining, trimmedActiveUserId);
+    return {
+      flushed,
+      remaining: remaining.length,
+      allSynced: remaining.length === 0,
+      conflicts,
+      latestVersion,
+      replayedLabSave,
+      undecryptableCount,
+      ...(blockedReason ? { blockedReason } : {}),
+    };
+  })().finally(() => {
+    activeFlushByScope.delete(scopeKey);
+  });
+
+  activeFlushByScope.set(scopeKey, flushPromise);
+  return flushPromise;
+}
+
+/**
+ * Enqueues a same-origin API mutation (such as /api/lab/save) when offline or unreachable,
+ * returning full fail-closed enqueue status so callers can block unsafe unencrypted offline writes.
+ */
+export async function enqueueSameOriginOfflineSaveDetailed(
+  key: string,
+  type: CloudSyncTaskType,
+  endpoint: string,
+  payload: unknown,
+  ownerUserId?: string | null
+): Promise<CloudSyncEnqueueResult> {
+  return enqueueCloudSyncTaskDetailed(`same-origin:${key}`, type, endpoint, payload, 'same-origin', ownerUserId);
+}
+
+/**
+ * Enqueues a same-origin API mutation (such as /api/lab/save) when offline or unreachable.
+ */
+export async function enqueueSameOriginOfflineSave(
+  key: string,
+  type: CloudSyncTaskType,
+  endpoint: string,
+  payload: unknown,
+  ownerUserId?: string | null
+): Promise<number> {
+  const res = await enqueueSameOriginOfflineSaveDetailed(key, type, endpoint, payload, ownerUserId);
+  return res.pendingCount;
+}
+
+/**
+ * Sends a request to the remote cloud server if mirror sync is active; queues it encrypted for retry when offline.
+ * Fails closed without writing plaintext if the per-user offline encryption key is unavailable.
+ */
+export async function syncPayloadWithRemoteCloud(
+  configuredUrl: string | undefined,
+  autoSyncEnabled: boolean | undefined,
+  key: string,
+  type: CloudSyncTaskType,
+  endpoint: string,
+  payload: unknown,
+  ownerUserId?: string | null
+): Promise<{
+  synced: boolean;
+  queued: boolean;
+  pendingCount: number;
+  blockedReason?: CloudSyncEnqueueBlockedReason;
+  error?: string;
+}> {
+  const trimmedOwner = typeof ownerUserId === 'string' ? ownerUserId.trim() : '';
+  if (!trimmedOwner) {
+    return { synced: false, queued: false, pendingCount: 0, blockedReason: 'missing-identity' };
+  }
+
+  if (autoSyncEnabled === false || !shouldMirrorToRemoteCloud(configuredUrl)) {
+    return { synced: true, queued: false, pendingCount: getPendingCloudSyncCount(trimmedOwner) };
+  }
+
+  const remoteBase = normalizeCloudServerUrl(configuredUrl);
+  const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+
+  if (!isOffline) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 12000);
+      const res = await fetch(`${remoteBase}${endpoint}`, {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(type === 'lab-save' ? deduplicateLabSavePayload(payload) : payload),
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+
+      if (res.ok) {
+        return { synced: true, queued: false, pendingCount: getPendingCloudSyncCount(trimmedOwner) };
+      }
+    } catch {}
+  }
+
+  const enqueueRes = await enqueueCloudSyncTaskDetailed(key, type, endpoint, payload, 'remote', trimmedOwner);
+  return {
+    synced: false,
+    queued: enqueueRes.queued,
+    pendingCount: enqueueRes.pendingCount,
+    ...(enqueueRes.blockedReason ? { blockedReason: enqueueRes.blockedReason } : {}),
+    ...(enqueueRes.error ? { error: enqueueRes.error } : {}),
+  };
+}
